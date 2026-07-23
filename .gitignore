@@ -1,0 +1,13 @@
+# Personal checklist data (not application source) — these are the real
+# .txt files + sidecar _meta.json the app reads/writes when pointed at this
+# folder during local testing. They must never be committed.
+/*.txt
+/_meta.json
+/checklisty_txt/
+
+# Claude Code local project settings (machine/session-specific, not source).
+/.claude/
+
+# OS junk
+Thumbs.db
+.DS_Store

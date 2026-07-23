@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EasyChecklists</title>
+<meta name="theme-color" content="#a3006f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="unsupported-screen" class="screen hidden">
+  <div class="card">
+    <h1>EasyChecklists</h1>
+    <p>Ta przeglądarka nie obsługuje IndexedDB, którego aplikacja potrzebuje do zapisu danych.</p>
+    <p>Spróbuj otworzyć aplikację w nowszej przeglądarce (np. Chrome).</p>
+  </div>
+</div>
+
+<div id="connect-screen" class="screen hidden">
+  <div class="card">
+    <h1>EasyChecklists</h1>
+    <p>Wybierz folder na dysku, w którym aplikacja będzie przechowywać checklisty jako pliki .txt.</p>
+    <button id="pick-folder-btn" class="btn primary">Wybierz folder</button>
+    <p id="connect-error" class="error hidden"></p>
+  </div>
+</div>
+
+<div id="resume-screen" class="screen hidden">
+  <div class="card">
+    <h1>EasyChecklists</h1>
+    <p>Kontynuuj pracę z folderem <strong id="resume-folder-name"></strong>.</p>
+    <button id="resume-btn" class="btn primary">Kontynuuj</button>
+    <button id="change-folder-btn" class="btn secondary">Wybierz inny folder</button>
+  </div>
+</div>
+
+<div id="home-screen" class="screen hidden">
+  <header class="topbar topbar-stacked">
+    <div class="topbar-row">
+      <div class="title-block">
+        <h1>EasyChecklists</h1>
+        <p id="app-status-line" class="subtitle"></p>
+      </div>
+      <button id="settings-btn" class="btn icon settings-btn" aria-label="Ustawienia"></button>
+    </div>
+    <div class="topbar-actions">
+      <button id="new-group-btn" class="btn primary small">Dodaj folder</button>
+      <button id="home-edit-btn" class="btn secondary small">Edytuj</button>
+    </div>
+  </header>
+  <div id="groups-list" class="folder-list"></div>
+  <p id="empty-state" class="empty hidden">Brak folderów. Utwórz pierwszy przyciskiem "Dodaj folder".</p>
+</div>
+
+<div id="settings-dialog" class="dialog hidden">
+  <div class="dialog-box">
+    <h2>Ustawienia</h2>
+    <div class="dialog-actions-row">
+      <button id="settings-backup-btn" class="btn secondary">Kopia zapasowa</button>
+      <button id="settings-change-folder-btn" class="btn secondary">Zmień folder</button>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="settings-dialog-close" class="btn secondary">Zamknij</button>
+    </div>
+  </div>
+</div>
+
+<div id="group-screen" class="screen hidden">
+  <header class="topbar topbar-stacked">
+    <div class="topbar-row">
+      <button id="group-back-btn" class="btn icon" aria-label="Wróć">←</button>
+      <div class="title-block">
+        <h1 id="group-title"></h1>
+        <p id="group-subtitle" class="subtitle"></p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="group-add-btn" class="btn primary small">+ Dodaj checklistę</button>
+      <button id="group-edit-btn" class="btn secondary small">Edytuj</button>
+    </div>
+  </header>
+  <div id="group-checklist-list" class="list"></div>
+  <p id="group-empty-state" class="empty hidden">Brak checklist w tej grupie.</p>
+</div>
+
+<div id="checklist-screen" class="screen hidden">
+  <header class="topbar topbar-stacked">
+    <div class="topbar-row">
+      <button id="back-btn" class="btn icon" aria-label="Wróć">←</button>
+      <div class="title-block">
+        <h1 id="checklist-title"></h1>
+        <p id="checklist-date" class="subtitle"></p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="edit-mode-btn" class="btn secondary small">Edytuj listę</button>
+      <button id="reset-btn" class="btn secondary small">Resetuj</button>
+    </div>
+  </header>
+  <div id="item-list" class="list"></div>
+  <form id="add-item-form" class="add-item-form hidden">
+    <input id="add-item-input" type="text" placeholder="Nowa pozycja..." autocomplete="off">
+    <button type="submit" class="btn primary">Dodaj</button>
+  </form>
+</div>
+
+<div id="new-checklist-dialog" class="dialog hidden">
+  <div class="dialog-box">
+    <h2>Nowa checklista</h2>
+    <form id="new-checklist-form">
+      <input id="new-checklist-name" type="text" placeholder="Nazwa, np. Siłownia" autocomplete="off" required>
+      <div class="dialog-actions">
+        <button type="button" id="new-checklist-cancel" class="btn secondary">Anuluj</button>
+        <button type="submit" class="btn primary">Utwórz</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="new-group-dialog" class="dialog hidden">
+  <div class="dialog-box">
+    <h2>Nowa grupa</h2>
+    <form id="new-group-form">
+      <button type="button" id="new-group-icon-btn" class="icon-pick-btn" aria-label="Wybierz ikonę"></button>
+      <input id="new-group-name" type="text" placeholder="Nazwa grupy, np. Trening" autocomplete="off" required>
+      <div class="dialog-actions">
+        <button type="button" id="new-group-cancel" class="btn secondary">Anuluj</button>
+        <button type="submit" class="btn primary">Utwórz</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="icon-picker-dialog" class="dialog hidden">
+  <div class="dialog-box icon-picker-box">
+    <h2>Wybierz ikonę</h2>
+    <div id="icon-picker-grid" class="icon-picker-grid"></div>
+    <div class="dialog-actions">
+      <button type="button" id="icon-picker-close" class="btn secondary">Zamknij</button>
+    </div>
+  </div>
+</div>
+
+<div id="backup-dialog" class="dialog hidden">
+  <div class="dialog-box backup-dialog-box">
+    <h2>Kopia zapasowa</h2>
+
+    <div class="backup-section">
+      <h3>Plik na dysku</h3>
+      <div class="dialog-actions-row">
+        <button id="export-btn" class="btn secondary small">Eksportuj do pliku</button>
+        <button id="import-btn" class="btn secondary small">Importuj z pliku</button>
+        <input id="import-file-input" type="file" accept="application/json,.json" class="hidden">
+      </div>
+    </div>
+
+    <div class="backup-section">
+      <h3>Synchronizacja (Cloudflare Worker)</h3>
+      <p class="hint">Adres i hasło swojego wdrożonego Workera (patrz worker/backup-worker.js i instrukcja wdrożenia). Wpisz te same dwie wartości na każdym urządzeniu, żeby korzystały ze wspólnej kopii.</p>
+      <input id="backup-server-url" type="text" placeholder="https://checklist-backup.twoj-login.workers.dev" autocomplete="off">
+      <input id="backup-server-token" type="password" placeholder="Hasło / token" autocomplete="off">
+      <div class="dialog-actions-row">
+        <button id="backup-server-save-btn" class="btn secondary small">Zapisz ustawienia</button>
+      </div>
+      <div class="dialog-actions-row">
+        <button id="backup-upload-btn" class="btn primary small">Wyślij na serwer</button>
+        <button id="backup-download-btn" class="btn primary small">Pobierz z serwera</button>
+      </div>
+    </div>
+
+    <div class="dialog-actions">
+      <button type="button" id="backup-dialog-close" class="btn secondary">Zamknij</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
