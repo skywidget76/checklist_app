@@ -1,155 +1,56 @@
 'use strict';
 
 /* Bump by 0.1 on every subsequent change to the app (started at 1.6). */
-const APP_VERSION = '2.0';
-const LAST_SYNC_KEY = 'lastSyncAt';
+const APP_VERSION = '2.1';
 
-function formatDateTime(iso) {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' }) +
-      ', ' + d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '';
-  }
-}
-
-function recordSyncTimestamp() {
-  localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString());
-}
+/* Self-hosted Supabase instance (Coolify). The anon key is safe to ship
+   client-side — access to user data is enforced by Postgres RLS policies
+   (see supabase/schema.sql), not by keeping this key secret. */
+const SUPABASE_URL = 'https://supabasekong-cl1cwo0afe69rddj51v6yus3.91.98.140.18.sslip.io';
+const SUPABASE_ANON_KEY = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJzdXBhYmFzZSIsImlhdCI6MTc4NDgxMDQ2MCwiZXhwIjo0OTQwNDg0MDYwLCJyb2xlIjoiYW5vbiJ9.opQHfjg_ccM0CiBeRIHdEmVN77Kjr-IbIr5P3bfzTHA';
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 function updateAppStatusLine() {
   const el = document.getElementById('app-status-line');
   if (!el) return;
-  const lastSync = localStorage.getItem(LAST_SYNC_KEY);
-  const syncText = lastSync ? `ostatnia synchronizacja: ${formatDateTime(lastSync)}` : 'jeszcze nie synchronizowano';
-  el.textContent = `wersja ${APP_VERSION} · ${syncText}`;
+  el.textContent = `wersja ${APP_VERSION}` + (currentUserEmail ? ` · ${currentUserEmail}` : '');
 }
 
-/* ---------- IndexedDB helpers ----------
-   Two object stores in one database:
-   - "handles": remembers the picked FileSystemDirectoryHandle (desktop mode).
-   - "files": a full storage backend for browsers without File System Access
-     API (e.g. Android Chrome) — filename -> { text, lastModified }.
-*/
-
-const DB_NAME = 'checklists-app';
-const HANDLES_STORE = 'handles';
-const FILES_STORE = 'files';
-const HANDLE_KEY = 'root-dir';
-
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(HANDLES_STORE)) db.createObjectStore(HANDLES_STORE);
-      if (!db.objectStoreNames.contains(FILES_STORE)) db.createObjectStore(FILES_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbGet(store, key) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readonly');
-    const req = tx.objectStore(store).get(key);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbSet(store, key, value) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
-    tx.objectStore(store).put(value, key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function idbGetAllKeys(store) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readonly');
-    const req = tx.objectStore(store).getAllKeys();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function idbDelete(store, key) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
-    tx.objectStore(store).delete(key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/* ---------- Storage backends ----------
-   Both expose the same tiny interface so the rest of the app never talks to
-   the File System Access API or IndexedDB directly:
+/* ---------- Storage backend ----------
+   Every checklist (a "<name>.txt" file) and the "_meta.json" sidecar are
+   rows in the Supabase "files" table, scoped to auth.uid() via RLS. This
+   exposes the same tiny interface the rest of the app already expects:
      listTextFileNames() -> string[]
      readFile(name)      -> { text, lastModified } | null
      writeFile(name, text) -> void
      deleteFile(name)    -> void
 */
 
-function createFileSystemStorage(dirHandle) {
+function createSupabaseStorage(userId) {
   return {
     async listTextFileNames() {
-      const names = [];
-      for await (const entry of dirHandle.values()) {
-        if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.txt')) names.push(entry.name);
-      }
-      return names;
+      const { data, error } = await supabaseClient.from('files').select('name').eq('user_id', userId);
+      if (error) throw error;
+      return data.map((row) => row.name).filter((n) => n.toLowerCase().endsWith('.txt'));
     },
     async readFile(name) {
-      try {
-        const fileHandle = await dirHandle.getFileHandle(name);
-        const file = await fileHandle.getFile();
-        const text = await file.text();
-        return { text, lastModified: file.lastModified };
-      } catch {
-        return null;
-      }
+      const { data, error } = await supabaseClient
+        .from('files')
+        .select('content, updated_at')
+        .eq('user_id', userId)
+        .eq('name', name)
+        .maybeSingle();
+      if (error || !data) return null;
+      return { text: data.content, lastModified: new Date(data.updated_at).getTime() };
     },
     async writeFile(name, text) {
-      const fileHandle = await dirHandle.getFileHandle(name, { create: true });
-      const writable = await fileHandle.createWritable();
-      await writable.write(text);
-      await writable.close();
+      const { error } = await supabaseClient
+        .from('files')
+        .upsert({ user_id: userId, name, content: text, updated_at: new Date().toISOString() });
+      if (error) throw error;
     },
     async deleteFile(name) {
-      try {
-        await dirHandle.removeEntry(name);
-      } catch {
-        // already gone — fine
-      }
-    },
-  };
-}
-
-function createIndexedDbStorage() {
-  return {
-    async listTextFileNames() {
-      const keys = await idbGetAllKeys(FILES_STORE);
-      return keys.filter((k) => k.toLowerCase().endsWith('.txt'));
-    },
-    async readFile(name) {
-      const record = await idbGet(FILES_STORE, name);
-      return record || null;
-    },
-    async writeFile(name, text) {
-      await idbSet(FILES_STORE, name, { text, lastModified: Date.now() });
-    },
-    async deleteFile(name) {
-      await idbDelete(FILES_STORE, name);
+      await supabaseClient.from('files').delete().eq('user_id', userId).eq('name', name);
     },
   };
 }
@@ -259,6 +160,8 @@ let editMode = false;
 let homeEditMode = false;
 let groupEditMode = false;
 let currentGroupContext = null; // { id, name, isUngrouped }
+let currentUserEmail = '';
+let authMode = 'login'; // 'login' | 'register'
 
 const TRASH_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
   <polyline points="3 6 5 6 21 6"></polyline>
@@ -358,9 +261,7 @@ function pluralChecklists(n) {
 }
 
 const screens = {
-  unsupported: document.getElementById('unsupported-screen'),
-  connect: document.getElementById('connect-screen'),
-  resume: document.getElementById('resume-screen'),
+  auth: document.getElementById('auth-screen'),
   home: document.getElementById('home-screen'),
   group: document.getElementById('group-screen'),
   checklist: document.getElementById('checklist-screen'),
@@ -372,57 +273,82 @@ function showScreen(name) {
   }
 }
 
-async function verifyPermission(handle, requestIfNeeded) {
-  const opts = { mode: 'readwrite' };
-  if ((await handle.queryPermission(opts)) === 'granted') return true;
-  if (requestIfNeeded && (await handle.requestPermission(opts)) === 'granted') return true;
-  return false;
-}
+/* ---------- Auth ---------- */
 
-/* ---------- Directory selection ---------- */
-
-async function pickFolder() {
-  const errEl = document.getElementById('connect-error');
-  errEl.classList.add('hidden');
-  try {
-    const handle = await window.showDirectoryPicker();
-    storage = createFileSystemStorage(handle);
-    await idbSet(HANDLES_STORE, HANDLE_KEY, handle);
-    await showHome();
-  } catch (err) {
-    if (err.name !== 'AbortError') {
-      errEl.textContent = 'Nie udało się wybrać folderu: ' + err.message;
-      errEl.classList.remove('hidden');
-    }
-  }
-}
-
-async function tryResumeSavedFolder() {
-  let saved;
-  try {
-    saved = await idbGet(HANDLES_STORE, HANDLE_KEY);
-  } catch {
-    saved = null;
-  }
-  if (!saved) {
-    showScreen('connect');
-    return;
-  }
-  const granted = await verifyPermission(saved, false);
-  if (granted) {
-    storage = createFileSystemStorage(saved);
-    await showHome();
-    return;
-  }
-  document.getElementById('resume-folder-name').textContent = saved.name;
-  showScreen('resume');
-  document.getElementById('resume-btn').onclick = async () => {
-    const ok = await verifyPermission(saved, true);
-    if (ok) {
-      storage = createFileSystemStorage(saved);
-      await showHome();
-    }
+function translateAuthError(message) {
+  const map = {
+    'Invalid login credentials': 'Nieprawidłowy e-mail lub hasło.',
+    'User already registered': 'Konto z tym adresem e-mail już istnieje.',
   };
+  return map[message] || message;
+}
+
+function renderAuthMode() {
+  document.getElementById('auth-submit-btn').textContent = authMode === 'login' ? 'Zaloguj się' : 'Zarejestruj się';
+  document.getElementById('auth-toggle-btn').textContent =
+    authMode === 'login' ? 'Nie masz konta? Zarejestruj się' : 'Masz już konto? Zaloguj się';
+  document.getElementById('auth-error').classList.add('hidden');
+}
+
+function showAuthScreen() {
+  authMode = 'login';
+  renderAuthMode();
+  document.getElementById('auth-form').reset();
+  showScreen('auth');
+}
+
+async function submitAuthForm() {
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const errEl = document.getElementById('auth-error');
+  errEl.classList.add('hidden');
+  const submitBtn = document.getElementById('auth-submit-btn');
+  submitBtn.disabled = true;
+  try {
+    if (authMode === 'login') {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      await enterApp(data.user);
+    } else {
+      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      if (error) throw error;
+      if (data.session) {
+        await enterApp(data.user);
+      } else {
+        errEl.textContent = 'Konto utworzone. Sprawdź e-mail, aby je potwierdzić, a potem się zaloguj.';
+        errEl.classList.remove('hidden');
+        authMode = 'login';
+        renderAuthMode();
+      }
+    }
+  } catch (err) {
+    errEl.textContent = translateAuthError(err.message);
+    errEl.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+async function enterApp(user) {
+  currentUserEmail = user.email || '';
+  storage = createSupabaseStorage(user.id);
+  await showHome();
+}
+
+async function initAuth() {
+  const { data } = await supabaseClient.auth.getSession();
+  if (data.session) {
+    await enterApp(data.session.user);
+  } else {
+    showAuthScreen();
+  }
+  supabaseClient.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT') {
+      storage = null;
+      currentUserEmail = '';
+      showAuthScreen();
+    }
+  });
 }
 
 /* ---------- Home screen: list of group folders ---------- */
@@ -460,7 +386,6 @@ async function showHome() {
   homeEditMode = false;
   await renderHome();
   showScreen('home');
-  syncFromServerOnLaunchOnce();
 }
 
 async function renderHome() {
@@ -591,7 +516,6 @@ async function deleteGroup(groupId) {
   meta.groups = meta.groups.filter((g) => g.id !== groupId);
   await writeMeta(meta);
   await renderHome();
-  autoUploadAfterChange();
 }
 
 async function setHomeEditMode(on) {
@@ -713,7 +637,6 @@ async function createGroup(name, iconId) {
   await writeMeta(meta);
   closeNewGroupDialog();
   await renderHome();
-  autoUploadAfterChange();
 }
 
 async function moveGroup(groupId, direction) {
@@ -864,7 +787,6 @@ async function createChecklist(name, groupId) {
   closeNewChecklistDialog();
   await openChecklist(fileName);
   setEditMode(true);
-  autoUploadAfterChange();
 }
 
 async function deleteChecklist(fileName, name) {
@@ -877,7 +799,6 @@ async function deleteChecklist(fileName, name) {
   await storage.deleteFile(fileName);
 
   await renderGroupScreen();
-  autoUploadAfterChange();
 }
 
 /* ---------- Checklist screen ---------- */
@@ -995,7 +916,6 @@ async function removeItem(index) {
   currentChecklist.items.splice(index, 1);
   await saveCurrentChecklist();
   renderChecklist();
-  autoUploadAfterChange();
 }
 
 async function addItem(text) {
@@ -1004,7 +924,6 @@ async function addItem(text) {
   currentChecklist.items.push({ checked: false, text: trimmed });
   await saveCurrentChecklist();
   renderChecklist();
-  autoUploadAfterChange();
 }
 
 async function resetChecklist() {
@@ -1050,29 +969,26 @@ async function exportBackup() {
   URL.revokeObjectURL(url);
 }
 
-async function applyImportedBackupText(jsonText, options = {}) {
-  const { silent = false } = options;
+async function applyImportedBackupText(jsonText) {
   let payload;
   try {
     payload = JSON.parse(jsonText);
   } catch {
-    if (!silent) alert('Nie udało się odczytać kopii zapasowej — to nie jest poprawny plik JSON.');
+    alert('Nie udało się odczytać kopii zapasowej — to nie jest poprawny plik JSON.');
     return;
   }
   if (!payload || typeof payload !== 'object' || !payload.files || !payload.meta || !Array.isArray(payload.meta.groups)) {
-    if (!silent) alert('To nie wygląda na kopię zapasową z tej aplikacji.');
+    alert('To nie wygląda na kopię zapasową z tej aplikacji.');
     return;
   }
 
   const fileNames = Object.keys(payload.files);
 
-  if (!silent) {
-    const ok = confirm(
-      `Zaimportować kopię zapasową (${fileNames.length} ${pluralChecklists(fileNames.length)})? ` +
-        'Checklisty o tych samych nazwach plików zostaną nadpisane treścią z kopii.'
-    );
-    if (!ok) return;
-  }
+  const ok = confirm(
+    `Zaimportować kopię zapasową (${fileNames.length} ${pluralChecklists(fileNames.length)})? ` +
+      'Checklisty o tych samych nazwach plików zostaną nadpisane treścią z kopii.'
+  );
+  if (!ok) return;
 
   for (const name of fileNames) {
     await storage.writeFile(name, payload.files[name] || '');
@@ -1092,35 +1008,12 @@ async function applyImportedBackupText(jsonText, options = {}) {
 
   await writeMeta({ groups: mergedGroups, items: mergedItems });
 
-  if (!silent) {
-    await showHome();
-    alert('Import zakończony.');
-  }
+  await showHome();
+  alert('Import zakończony.');
 }
 
 async function importBackupFile(file) {
   await applyImportedBackupText(await file.text());
-}
-
-/* ---------- Backup server: Cloudflare Worker ----------
-   Your own tiny serverless endpoint (see worker/backup-worker.js) — one URL
-   plus one shared secret token, same idea as a classic backup.php but hosted
-   for free on Cloudflare instead of needing PHP.
-*/
-
-const BACKUP_URL_KEY = 'backupServerUrl';
-const BACKUP_TOKEN_KEY = 'backupServerToken';
-
-function getBackupServerConfig() {
-  return {
-    url: localStorage.getItem(BACKUP_URL_KEY) || '',
-    token: localStorage.getItem(BACKUP_TOKEN_KEY) || '',
-  };
-}
-
-function saveBackupServerConfig(url, token) {
-  localStorage.setItem(BACKUP_URL_KEY, url.trim());
-  localStorage.setItem(BACKUP_TOKEN_KEY, token.trim());
 }
 
 function openSettingsDialog() {
@@ -1132,9 +1025,6 @@ function closeSettingsDialog() {
 }
 
 function openBackupDialog() {
-  const { url, token } = getBackupServerConfig();
-  document.getElementById('backup-server-url').value = url;
-  document.getElementById('backup-server-token').value = token;
   document.getElementById('backup-dialog').classList.remove('hidden');
 }
 
@@ -1142,74 +1032,9 @@ function closeBackupDialog() {
   document.getElementById('backup-dialog').classList.add('hidden');
 }
 
-async function uploadBackupToServer(options = {}) {
-  const { silent = false } = options;
-  const { url, token } = getBackupServerConfig();
-  if (!url) {
-    if (!silent) alert('Najpierw wpisz i zapisz adres swojego Cloudflare Workera.');
-    return;
-  }
-  try {
-    const payload = await buildBackupPayload();
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Backup-Token': token },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('serwer odpowiedział ' + res.status);
-    recordSyncTimestamp();
-    updateAppStatusLine();
-    if (!silent) alert('Kopia zapasowa wysłana na serwer.');
-  } catch (err) {
-    if (!silent) alert('Nie udało się wysłać kopii zapasowej: ' + err.message);
-  }
-}
-
-async function downloadBackupFromServer(options = {}) {
-  const { silent = false } = options;
-  const { url, token } = getBackupServerConfig();
-  if (!url) {
-    if (!silent) alert('Najpierw wpisz i zapisz adres swojego Cloudflare Workera.');
-    return;
-  }
-  try {
-    const res = await fetch(url, { headers: { 'X-Backup-Token': token } });
-    if (!res.ok) throw new Error('serwer odpowiedział ' + res.status);
-    recordSyncTimestamp();
-    updateAppStatusLine();
-    await applyImportedBackupText(await res.text(), { silent });
-  } catch (err) {
-    if (!silent) alert('Nie udało się pobrać kopii zapasowej: ' + err.message);
-  }
-}
-
-/* Fire-and-forget upload after a structural change (add/remove group,
-   checklist, or item). Never awaited by callers and never shows a popup —
-   if it fails (offline, misconfigured), the next successful auto-upload
-   will simply catch it up. */
-function autoUploadAfterChange() {
-  uploadBackupToServer({ silent: true });
-}
-
-let hasSyncedOnLaunch = false;
-
-/* Fire-and-forget, one-shot-per-page-load silent pull from the configured
-   server, triggered the first time the home screen is reached after launch.
-   Refreshes the home screen afterwards if anything changed. */
-function syncFromServerOnLaunchOnce() {
-  if (hasSyncedOnLaunch) return;
-  hasSyncedOnLaunch = true;
-  downloadBackupFromServer({ silent: true }).then(() => {
-    if (!screens.home.classList.contains('hidden')) renderHome();
-  });
-}
-
 /* ---------- Wire up UI events ---------- */
 
 function init() {
-  document.getElementById('pick-folder-btn').addEventListener('click', pickFolder);
-  document.getElementById('change-folder-btn').addEventListener('click', pickFolder);
-
   document.getElementById('settings-btn').innerHTML = getGroupIconSvg('gear');
   document.getElementById('settings-btn').addEventListener('click', openSettingsDialog);
   document.getElementById('settings-dialog-close').addEventListener('click', closeSettingsDialog);
@@ -1217,9 +1042,9 @@ function init() {
     closeSettingsDialog();
     openBackupDialog();
   });
-  document.getElementById('settings-change-folder-btn').addEventListener('click', () => {
+  document.getElementById('settings-logout-btn').addEventListener('click', async () => {
     closeSettingsDialog();
-    pickFolder();
+    await supabaseClient.auth.signOut();
   });
 
   document.getElementById('new-checklist-cancel').addEventListener('click', closeNewChecklistDialog);
@@ -1279,34 +1104,16 @@ function init() {
     if (file) importBackupFile(file);
   });
 
-  document.getElementById('backup-server-save-btn').addEventListener('click', () => {
-    saveBackupServerConfig(
-      document.getElementById('backup-server-url').value,
-      document.getElementById('backup-server-token').value
-    );
-    alert('Zapisano ustawienia.');
+  document.getElementById('auth-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitAuthForm();
   });
-  document.getElementById('backup-upload-btn').addEventListener('click', uploadBackupToServer);
-  document.getElementById('backup-download-btn').addEventListener('click', downloadBackupFromServer);
+  document.getElementById('auth-toggle-btn').addEventListener('click', () => {
+    authMode = authMode === 'login' ? 'register' : 'login';
+    renderAuthMode();
+  });
 
-  if (!('indexedDB' in window)) {
-    showScreen('unsupported');
-    return;
-  }
-
-  // Some Android Chrome builds expose `showDirectoryPicker` without actually
-  // supporting real folder access (calls throw "not allowed by the user
-  // agent"), so feature-detection alone is unreliable there. Force the
-  // IndexedDB backend on Android regardless of what the API surface reports.
-  const supportsFileSystemAccess = 'showDirectoryPicker' in window && !/Android/i.test(navigator.userAgent);
-
-  if (supportsFileSystemAccess) {
-    tryResumeSavedFolder();
-  } else {
-    storage = createIndexedDbStorage();
-    document.getElementById('settings-change-folder-btn').classList.add('hidden');
-    showHome();
-  }
+  initAuth();
 }
 
 if ('serviceWorker' in navigator) {

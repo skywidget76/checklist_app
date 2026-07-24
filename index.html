@@ -9,32 +9,21 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon.svg">
 <link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 </head>
 <body>
 
-<div id="unsupported-screen" class="screen hidden">
+<div id="auth-screen" class="screen hidden">
   <div class="card">
     <h1>EasyChecklists</h1>
-    <p>Ta przeglądarka nie obsługuje IndexedDB, którego aplikacja potrzebuje do zapisu danych.</p>
-    <p>Spróbuj otworzyć aplikację w nowszej przeglądarce (np. Chrome).</p>
-  </div>
-</div>
-
-<div id="connect-screen" class="screen hidden">
-  <div class="card">
-    <h1>EasyChecklists</h1>
-    <p>Wybierz folder na dysku, w którym aplikacja będzie przechowywać checklisty jako pliki .txt.</p>
-    <button id="pick-folder-btn" class="btn primary">Wybierz folder</button>
-    <p id="connect-error" class="error hidden"></p>
-  </div>
-</div>
-
-<div id="resume-screen" class="screen hidden">
-  <div class="card">
-    <h1>EasyChecklists</h1>
-    <p>Kontynuuj pracę z folderem <strong id="resume-folder-name"></strong>.</p>
-    <button id="resume-btn" class="btn primary">Kontynuuj</button>
-    <button id="change-folder-btn" class="btn secondary">Wybierz inny folder</button>
+    <p id="auth-subtitle">Zaloguj się, aby zobaczyć swoje checklisty.</p>
+    <form id="auth-form">
+      <input id="auth-email" type="email" placeholder="E-mail" autocomplete="username" required>
+      <input id="auth-password" type="password" placeholder="Hasło" autocomplete="current-password" required>
+      <button type="submit" id="auth-submit-btn" class="btn primary">Zaloguj się</button>
+    </form>
+    <button type="button" id="auth-toggle-btn" class="btn secondary">Nie masz konta? Zarejestruj się</button>
+    <p id="auth-error" class="error hidden"></p>
   </div>
 </div>
 
@@ -61,7 +50,7 @@
     <h2>Ustawienia</h2>
     <div class="dialog-actions-row">
       <button id="settings-backup-btn" class="btn secondary">Kopia zapasowa</button>
-      <button id="settings-change-folder-btn" class="btn secondary">Zmień folder</button>
+      <button id="settings-logout-btn" class="btn secondary">Wyloguj</button>
     </div>
     <div class="dialog-actions">
       <button type="button" id="settings-dialog-close" class="btn secondary">Zamknij</button>
@@ -148,30 +137,12 @@
 <div id="backup-dialog" class="dialog hidden">
   <div class="dialog-box backup-dialog-box">
     <h2>Kopia zapasowa</h2>
-
-    <div class="backup-section">
-      <h3>Plik na dysku</h3>
-      <div class="dialog-actions-row">
-        <button id="export-btn" class="btn secondary small">Eksportuj do pliku</button>
-        <button id="import-btn" class="btn secondary small">Importuj z pliku</button>
-        <input id="import-file-input" type="file" accept="application/json,.json" class="hidden">
-      </div>
+    <p class="hint">Twoje checklisty są już zapisane na koncie w chmurze i dostępne po zalogowaniu na każdym urządzeniu. Ten plik .json to dodatkowa, ręczna kopia zapasowa.</p>
+    <div class="dialog-actions-row">
+      <button id="export-btn" class="btn secondary small">Eksportuj do pliku</button>
+      <button id="import-btn" class="btn secondary small">Importuj z pliku</button>
+      <input id="import-file-input" type="file" accept="application/json,.json" class="hidden">
     </div>
-
-    <div class="backup-section">
-      <h3>Synchronizacja (Cloudflare Worker)</h3>
-      <p class="hint">Adres i hasło swojego wdrożonego Workera (patrz worker/backup-worker.js i instrukcja wdrożenia). Wpisz te same dwie wartości na każdym urządzeniu, żeby korzystały ze wspólnej kopii.</p>
-      <input id="backup-server-url" type="text" placeholder="https://checklist-backup.twoj-login.workers.dev" autocomplete="off">
-      <input id="backup-server-token" type="password" placeholder="Hasło / token" autocomplete="off">
-      <div class="dialog-actions-row">
-        <button id="backup-server-save-btn" class="btn secondary small">Zapisz ustawienia</button>
-      </div>
-      <div class="dialog-actions-row">
-        <button id="backup-upload-btn" class="btn primary small">Wyślij na serwer</button>
-        <button id="backup-download-btn" class="btn primary small">Pobierz z serwera</button>
-      </div>
-    </div>
-
     <div class="dialog-actions">
       <button type="button" id="backup-dialog-close" class="btn secondary">Zamknij</button>
     </div>

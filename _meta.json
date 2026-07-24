@@ -1,0 +1,44 @@
+{
+  "groups": [
+    {
+      "id": "g_mru9vqgfhieoxz",
+      "name": "Trening"
+    },
+    {
+      "id": "g_mruc2g4sg55i6c",
+      "name": "Home equipment"
+    },
+    {
+      "id": "g_mrue7psepztfwd",
+      "name": "To do"
+    }
+  ],
+  "items": {
+    "Badminton.txt": {
+      "name": "Badminton",
+      "created": "2026-07-21T06:28:43.883Z",
+      "groupId": "g_mru9vqgfhieoxz",
+      "checked": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "Lodówka.txt": {
+      "name": "Lodówka",
+      "created": "2026-07-21T06:39:15.271Z",
+      "groupId": "g_mru9vqgfhieoxz",
+      "checked": [
+        false
+      ]
+    },
+    "Skydiving.txt": {
+      "name": "Skydiving",
+      "created": "2026-07-21T07:06:58.013Z",
+      "groupId": "g_mru9vqgfhieoxz",
+      "checked": []
+    }
+  }
+}

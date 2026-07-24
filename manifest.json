@@ -1,7 +1,7 @@
 {
   "name": "EasyChecklists",
   "short_name": "EasyChecklists",
-  "description": "Checklisty zapisywane jako pliki .txt na dysku",
+  "description": "Checklisty na koncie w chmurze, dostępne po zalogowaniu na każdym urządzeniu",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
